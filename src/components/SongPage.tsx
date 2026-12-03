@@ -33,13 +33,18 @@ export default function SongPage({ token }: { token: string }) {
         setSong(loaded)
         // A draft on this device wins; then what is published; a brand new song starts from a simple shape.
         setStructure((current) => current ?? (meta?.compose as Structure | undefined) ?? (loaded.isNew ? newStructure() : null))
+        // A new song is kept as a draft straight away, so it shows under "In development" on the song list.
+        if (loaded.isNew && !loadDraft(id)) {
+          saveDraft(id, newStructure(), { title: String(loaded.meta.title), isNew: true })
+          setHasDraft(true)
+        }
       })
       .catch((failure: Error) => setError(failure.message))
   }, [token, id, search])
 
   const change = (next: Structure) => {
     setStructure(next)
-    saveDraft(id, next)
+    saveDraft(id, next, song ? { title: String(song.meta.title ?? id), isNew: song.isNew } : undefined)
     setHasDraft(true)
   }
   const discard = () => {
