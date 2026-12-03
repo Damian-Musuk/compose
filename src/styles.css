@@ -426,3 +426,21 @@ select {
 .view-lists { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 6px; }
 .view-lists .chip { min-height: 40px; padding: 0 16px; font-size: 0.95rem; }
 .view-lists .chip[aria-expanded="true"] { color: var(--text); border-color: var(--teal); }
+
+/* Tempo: the number, with a Tap button beside it. */
+.tempo-input { display: flex; gap: 6px; }
+.tempo-input input { flex: 1; min-width: 0; }
+.tap-button {
+  flex: none;
+  min-width: 52px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: transparent;
+  font-weight: 600;
+  touch-action: manipulation;
+  user-select: none;
+}
+.tap-button:hover { border-color: var(--teal); }
+.tap-button:active, .tap-button.is-tapping { border-color: var(--teal); color: var(--teal); }

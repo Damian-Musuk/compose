@@ -38,6 +38,31 @@ function NumberField({ value, min, max = Infinity, step, onCommit }: NumberField
   )
 }
 
+/**
+ * Tap along to the song and the tempo follows: the average gap between the last few taps.
+ * A pause of over two seconds starts the count again.
+ */
+function TapTempo({ onTempo }: { onTempo: (bpm: number) => void }) {
+  const taps = useRef<number[]>([])
+  const [count, setCount] = useState(0)
+  const tap = (at: number) => {
+    const last = taps.current.at(-1)
+    taps.current = last !== undefined && at - last < 2000 ? [...taps.current, at].slice(-8) : [at]
+    setCount(taps.current.length)
+    if (taps.current.length < 2) return
+    const gap = (taps.current.at(-1)! - taps.current[0]) / (taps.current.length - 1)
+    onTempo(Math.min(260, Math.max(30, Math.round(60000 / gap))))
+  }
+  return (
+    <button type="button" className={`tap-button${count ? ' is-tapping' : ''}`} title="Tap along to set the tempo"
+      onPointerDown={(event) => { if (event.button === 0) tap(event.timeStamp) }}
+      onKeyDown={(event) => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); tap(event.timeStamp) } }}
+      onBlur={() => { taps.current = []; setCount(0) }}>
+      Tap
+    </button>
+  )
+}
+
 export default function StructureEditor({ structure, onChange }: Props) {
   const [playingFrom, setPlayingFrom] = useState<number | null>(null)
   const [now, setNow] = useState(0)
@@ -139,7 +164,10 @@ export default function StructureEditor({ structure, onChange }: Props) {
       </div>
       <section className="card settings">
         <label><span>Tempo (bpm)</span>
-          <NumberField value={structure.bpm} min={30} max={260} onCommit={(bpm) => update({ ...structure, bpm })} />
+          <span className="tempo-input">
+            <NumberField value={structure.bpm} min={30} max={260} onCommit={(bpm) => update({ ...structure, bpm })} />
+            <TapTempo onTempo={(bpm) => { if (bpm !== structure.bpm) update({ ...structure, bpm }) }} />
+          </span>
         </label>
         <label><span>Key</span>
           <select value={structure.key} onChange={(event) => update({ ...structure, key: event.target.value })}>
