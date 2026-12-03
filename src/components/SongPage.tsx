@@ -1,19 +1,36 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
-import { ChevronLeft, TriangleAlert } from 'lucide-react'
+import { ChevronLeft, CloudUpload, Info, ListOrdered, MicVocal, MonitorPlay, Music, Piano, Timer, type LucideIcon } from 'lucide-react'
 import { GitHubError, readSongFile } from '../lib/github'
-import { formatTime, lrcSections, type LrcSection } from '../lib/lrc'
+import { lrcSections, type LrcSection } from '../lib/lrc'
 import { loadDraft, newStructure, saveDraft, structureFromLrc, type Structure } from '../lib/song'
-import StructureEditor from './StructureEditor'
+import StructureEditor, { type Tab } from './StructureEditor'
 
-/** A screen holds about this many lines in the songs Screen view before a section is split. */
-const linesPerScreen = 6
+type Loaded = { meta: Record<string, unknown>; sections: LrcSection[]; lrc: string; isNew: boolean }
 
-type Loaded = { meta: Record<string, unknown>; sections: LrcSection[]; isNew: boolean }
+/** The steps of composing a song, in order, along the bottom of the screen. */
+const tabs: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
+  { id: 'info', label: 'Info', icon: Info },
+  { id: 'chords', label: 'Chords', icon: Music },
+  { id: 'melody', label: 'Melody', icon: Piano },
+  { id: 'lyrics', label: 'Lyrics', icon: MicVocal },
+  { id: 'order', label: 'Order', icon: ListOrdered },
+  { id: 'timing', label: 'Timing', icon: Timer },
+  { id: 'preview', label: 'Preview', icon: MonitorPlay },
+  { id: 'publish', label: 'Publish', icon: CloudUpload },
+]
 
 export default function SongPage({ token }: { token: string }) {
   const { id = '' } = useParams()
-  const [search] = useSearchParams()
+  const [search, setSearch] = useSearchParams()
+  const titleParam = search.get('title')
+  const tab = tabs.find((item) => item.id === search.get('tab'))?.id ?? 'info'
+  const openTab = (next: Tab) => {
+    const params = new URLSearchParams(search)
+    params.set('tab', next)
+    setSearch(params, { replace: true })
+    window.scrollTo({ top: 0 })
+  }
   const [song, setSong] = useState<Loaded | null>(null)
   const [error, setError] = useState('')
   const [structure, setStructure] = useState<Structure | null>(() => loadDraft(id))
@@ -28,8 +45,8 @@ export default function SongPage({ token }: { token: string }) {
     ])
       .then(([meta, lrc]) => {
         const loaded = meta
-          ? { meta, sections: lrcSections(lrc), isNew: false }
-          : { meta: { title: search.get('title') ?? id, group: 'original' }, sections: [], isNew: true }
+          ? { meta, sections: lrcSections(lrc), lrc, isNew: false }
+          : { meta: { title: titleParam ?? id, group: 'original' }, sections: [], lrc: '', isNew: true }
         setSong(loaded)
         // A draft on this device wins; then what is published; a brand new song starts from a simple shape.
         setStructure((current) => current ?? (meta?.compose as Structure | undefined) ?? (loaded.isNew ? newStructure() : null))
@@ -40,7 +57,7 @@ export default function SongPage({ token }: { token: string }) {
         }
       })
       .catch((failure: Error) => setError(failure.message))
-  }, [token, id, search])
+  }, [token, id, titleParam])
 
   const change = (next: Structure) => {
     setStructure(next)
@@ -54,7 +71,7 @@ export default function SongPage({ token }: { token: string }) {
   }
 
   return (
-    <main className="page">
+    <main className={`page${structure && song ? ' has-tabs' : ''}`}>
       <header className="page-header">
         <Link to="/" className="icon-button" aria-label="All songs"><ChevronLeft aria-hidden="true" /></Link>
         <h1>{String(song?.meta.title ?? id)}</h1>
@@ -63,12 +80,6 @@ export default function SongPage({ token }: { token: string }) {
       {error && <p className="error" role="alert">{error}</p>}
       {!song && !error && <p className="status">Loading…</p>}
 
-      {song && hasDraft && (
-        <p className="draft-bar">
-          <span>Draft saved on this device. Publishing to the songs site comes in a later step.</span>
-          <button type="button" className="link-button" onClick={discard}>Discard draft</button>
-        </p>
-      )}
 
       {song && !structure && (
         <section className="card start-from-lyrics">
@@ -85,29 +96,21 @@ export default function SongPage({ token }: { token: string }) {
         </section>
       )}
 
-      {structure && <StructureEditor structure={structure} onChange={change} />}
-
-      {song && !song.isNew && song.sections.length > 0 && (
-        <details className="lyrics-sections">
-          <summary>Sections in lyrics.lrc</summary>
-          <ol className="sections">
-            {song.sections.map((section, index) => (
-              <li key={`${section.time}-${index}`}>
-                <div className="section-head">
-                  <b>{section.name}</b>
-                  <span className="muted">{formatTime(section.time)} · {section.lines.length} {section.lines.length === 1 ? 'line' : 'lines'}</span>
-                  {section.lines.length > linesPerScreen && (
-                    <span className="warn" title="Over 6 lines is split across two screens in the Screen view">
-                      <TriangleAlert aria-hidden="true" /> Too long for one screen
-                    </span>
-                  )}
-                </div>
-                {section.lines.length > 0 && <p className="lines">{section.lines.map((line) => line.text).join(' / ')}</p>}
-              </li>
-            ))}
-          </ol>
-        </details>
+      {structure && song && (
+        <StructureEditor structure={structure} onChange={change} tab={tab} title={String(song.meta.title ?? id)}
+          lrc={song.lrc} hasDraft={hasDraft} onDiscard={discard} />
       )}
+
+      {structure && song && (
+        <nav className="tab-bar" aria-label="Steps">
+          {tabs.map(({ id: key, label, icon: Icon }) => (
+            <button key={key} type="button" className={key === tab ? 'is-on' : ''} aria-current={key === tab ? 'page' : undefined} onClick={() => openTab(key)}>
+              <Icon aria-hidden="true" /><span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
     </main>
   )
 }

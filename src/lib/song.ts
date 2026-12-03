@@ -3,7 +3,11 @@
 import type { LrcSection } from './lrc'
 
 export type Bar = { chords: string[]; melody?: string }
-export type LyricLine = { text: string; time?: number }
+/**
+ * One sung line. `beat` is where it starts, in beats from the start of its section, so it stays in time when the
+ * tempo changes; `time` is the seconds a line imported from lyrics.lrc had. `screen` marks the first line of a screen.
+ */
+export type LyricLine = { text: string; time?: number; beat?: number; screen?: boolean }
 export type Part = { label: string; bars: Bar[]; drums?: string; bass?: string; verses?: LyricLine[][] }
 export type FormEntry = { part: string; label?: string; verse?: number; ending?: number }
 
@@ -16,6 +20,8 @@ export type Structure = {
   startOffset: number
   parts: Record<string, Part>
   form: FormEntry[]
+  /** The whole lyric as pasted: [Headings], and a line break for each screen. */
+  lyrics?: string
 }
 
 export const partNames = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Bridge', 'Interlude', 'Instrumental', 'Outro', 'End']

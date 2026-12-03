@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Minus, Play, Plus, Square, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ListRestart, Minus, Play, Plus, Square, Trash2 } from 'lucide-react'
 import { playClick, type Click } from '../lib/click'
 import { formatTime } from '../lib/lrc'
 import ChordGrid from './ChordGrid'
 import MidiChords from './MidiChords'
+import LyricsPanel from './LyricsPanel'
+import TimingPanel from './TimingPanel'
+import PreviewPanel from './PreviewPanel'
+import PublishPanel from './PublishPanel'
+import { orderFromLyrics, parseLyrics } from '../lib/lyrics'
 import { barSeconds, emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
 
 const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
@@ -12,7 +17,18 @@ const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
 const timing = (structure: Structure) => JSON.stringify([structure.bpm, structure.timeSignature, structure.startOffset,
   structure.form.map((entry) => structure.parts[entry.part]?.bars.length ?? 0)])
 
-type Props = { structure: Structure; onChange: (structure: Structure) => void }
+export type Tab = 'info' | 'chords' | 'melody' | 'lyrics' | 'order' | 'timing' | 'preview' | 'publish'
+
+type Props = {
+  structure: Structure
+  onChange: (structure: Structure) => void
+  tab: Tab
+  title: string
+  /** The song's lyrics.lrc on the songs site, if it has one. */
+  lrc: string
+  hasDraft: boolean
+  onDiscard: () => void
+}
 
 type NumberFieldProps = { value: number; min: number; max?: number; step?: number; onCommit: (value: number) => void }
 
@@ -63,7 +79,7 @@ function TapTempo({ onTempo }: { onTempo: (bpm: number) => void }) {
   )
 }
 
-export default function StructureEditor({ structure, onChange }: Props) {
+export default function StructureEditor({ structure, onChange, tab, title, lrc, hasDraft, onDiscard }: Props) {
   const [playingFrom, setPlayingFrom] = useState<number | null>(null)
   const [now, setNow] = useState(0)
   const clickRef = useRef<Click | null>(null)
@@ -104,6 +120,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
   const barInPart = current ? Math.floor((now - current.time) / barSeconds(structure)) : -1
   const beatInBar = playing && sinceStart >= 0 ? Math.floor(sinceStart / beatLength + 1e-6) % beats : -1
   const beatFade = playing && sinceStart >= 0 ? (sinceStart / beatLength) % 1 : 0
+  const lyricSections = parseLyrics(structure.lyrics ?? '').length
   const usage = (key: string) => structure.form.filter((entry) => entry.part === key).length
 
   const setPart = (key: string, change: Partial<Structure['parts'][string]>) =>
@@ -162,6 +179,11 @@ export default function StructureEditor({ structure, onChange }: Props) {
         </span>
         <span className="muted transport-time">{formatTime(playing ? Math.max(0, now) : length).replace(/\.\d$/, '')}</span>
       </div>
+      {tab === 'info' && <>
+      <section className="card info-title">
+        <span className="muted">Title</span>
+        <b>{title}</b>
+      </section>
       <section className="card settings">
         <label><span>Tempo (bpm)</span>
           <span className="tempo-input">
@@ -180,12 +202,17 @@ export default function StructureEditor({ structure, onChange }: Props) {
             {signatures.map((signature) => <option key={signature.join('/')}>{signature.join('/')}</option>)}
           </select>
         </label>
-        <label><span>Starts at (s)</span>
-          <NumberField value={structure.startOffset} min={0} step={0.01} onCommit={(startOffset) => update({ ...structure, startOffset })} />
-        </label>
         <p className="muted summary">{bars} bars · {formatTime(length).replace(/\.\d$/, '')}</p>
       </section>
+      {hasDraft && (
+        <p className="draft-bar">
+          <span>Draft saved on this device. Publishing to the songs site comes in a later step.</span>
+          <button type="button" className="link-button" onClick={onDiscard}>Discard draft</button>
+        </p>
+      )}
+      </>}
 
+      {tab === 'chords' && <>
       <section>
         <h2>Parts</h2>
         <p className="hint">Each part is written once. Its bars, chords and drums are shared by every time it comes round.</p>
@@ -211,10 +238,29 @@ export default function StructureEditor({ structure, onChange }: Props) {
         </div>
       </section>
 
+      </>}
+
+      {tab === 'melody' && (
+        <section className="card coming">
+          <h2>Melody</h2>
+          <p>Coming next: play the melody in on your MIDI keyboard against the click, bar by bar. Slow the tempo down for a tricky part and it still lands on the right beats at full speed, because notes are kept in beats, not seconds.</p>
+        </section>
+      )}
+
+      {tab === 'lyrics' && <LyricsPanel structure={structure} update={update} lrc={lrc} />}
+
+      {tab === 'order' && <>
       <section>
         <div className="section-title">
           <h2>Running order</h2>
+          <button type="button" className="chip" disabled={!lyricSections} onClick={() => setForm(orderFromLyrics(structure))}
+            title={lyricSections ? 'Set the running order from the sections in the lyric' : 'Paste the lyric in Lyrics first'}>
+            <ListRestart aria-hidden="true" />Fill from lyrics
+          </button>
         </div>
+        <p className="hint">{lyricSections
+          ? `The lyric has ${lyricSections} ${lyricSections === 1 ? 'section' : 'sections'}. Fill from lyrics puts them in this order; an intro or outro without words stays where it is.`
+          : 'Paste the lyric in Lyrics, and Fill from lyrics can put the sections in order for you.'}</p>
         <ol className="form">
           {entries.map(({ entry, bars: count, time }, index) => {
             const part = structure.parts[entry.part]
@@ -247,6 +293,16 @@ export default function StructureEditor({ structure, onChange }: Props) {
           </button>
         )}
       </section>
+      </>}
+
+      {tab === 'timing' && (
+        <TimingPanel structure={structure} update={update} now={now} playing={playing} play={play} stop={stop}
+          startsAt={<NumberField value={structure.startOffset} min={0} step={0.01} onCommit={(startOffset) => update({ ...structure, startOffset })} />} />
+      )}
+
+      {tab === 'preview' && <PreviewPanel structure={structure} now={now} playing={playing} play={play} />}
+
+      {tab === 'publish' && <PublishPanel structure={structure} title={title} />}
     </div>
   )
 }
