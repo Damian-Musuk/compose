@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, FastForward, ListRestart, Minus, Pause, Play, Plus, Rewind, SkipBack, Square, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, FastForward, GripVertical, ListRestart, Minus, Pause, Play, Plus, Rewind, SkipBack, Square, Trash2 } from 'lucide-react'
 import { audioContext, songLength, startPlayback, type Playback } from '../lib/click'
 import { clockTime, formatTime } from '../lib/lrc'
+import { startDrag } from '../lib/drag'
 import { deleteRecording, loadRecording, saveRecording } from '../lib/recording'
 import RecordingCard, { type RecordingStatus } from './RecordingCard'
 import ChordGrid from './ChordGrid'
@@ -11,7 +12,7 @@ import TimingPanel from './TimingPanel'
 import PreviewPanel from './PreviewPanel'
 import PublishPanel from './PublishPanel'
 import { orderFromLyrics, parseLyrics } from '../lib/lyrics'
-import { barSeconds, emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
+import { barSeconds, emptyBars, entryLabel, keys, moveBar, partKey, partNames, timeline, type Structure } from '../lib/song'
 
 const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
 
@@ -217,12 +218,16 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
     return true
   }
   const setForm = (form: Structure['form']) => update({ ...structure, form })
-  const moveEntry = (index: number, by: number) => {
+  /** Moves a section of the running order to before `to` (which may be one past the end). */
+  const moveEntryTo = (index: number, to: number) => {
+    const at = to > index ? to - 1 : to
+    if (at === index) return
     const form = [...structure.form]
     const [entry] = form.splice(index, 1)
-    form.splice(index + by, 0, entry)
+    form.splice(at, 0, entry)
     setForm(form)
   }
+  const moveEntry = (index: number, by: number) => moveEntryTo(index, by > 0 ? index + by + 1 : index + by)
 
   return (
     <div className="structure">
@@ -289,7 +294,7 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
       {tab === 'chords' && <>
       <section>
         <h2>Parts</h2>
-        <p className="hint">Each part is written once. Its bars, chords and drums are shared by every time it comes round.</p>
+        <p className="hint">Each part is written once. Its bars, chords and drums are shared by every time it comes round. Drag a bar by its grip to move it, even into another part.</p>
         <MidiChords musicKey={structure.key} onChord={playChord} />
         <ul className="parts">
           {Object.entries(structure.parts).map(([key, part]) => (
@@ -303,7 +308,8 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
               </div>
               <span className="muted used">{usage(key)}×{part.verses?.length ? ` · ${part.verses.length} ${part.verses.length === 1 ? 'verse' : 'verses'} of words` : ''}</span>
               <button type="button" className="icon-button" onClick={() => removePart(key)} aria-label={`Remove ${part.label}`} title="Remove part"><Trash2 aria-hidden="true" /></button>
-              <ChordGrid id={key} label={part.label} playingBar={current?.entry.part === key ? barInPart : -1} bars={part.bars} onChange={(bars) => setPart(key, { bars })} />
+              <ChordGrid id={key} label={part.label} playingBar={current?.entry.part === key ? barInPart : -1} bars={part.bars} onChange={(bars) => setPart(key, { bars })}
+                onMoveBar={(from, to) => update(moveBar(structure, from, to))} />
             </li>
           ))}
         </ul>
@@ -334,13 +340,22 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
         </div>
         <p className="hint">{lyricSections
           ? `The lyric has ${lyricSections} ${lyricSections === 1 ? 'section' : 'sections'}. Fill from lyrics puts them in this order; an intro or outro without words stays where it is.`
-          : 'Paste the lyric in Lyrics, and Fill from lyrics can put the sections in order for you.'}</p>
+          : 'Paste the lyric in Lyrics, and Fill from lyrics can put the sections in order for you.'} Drag a section by its grip to move it.</p>
         <ol className="form">
           {entries.map(({ entry, bars: count, time }, index) => {
             const part = structure.parts[entry.part]
             return (
-              <li key={index} className={`card${index === playingIndex ? ' is-playing' : ''}`}>
-                <button type="button" className="icon-button" onClick={() => play(time)} aria-label={`Play from ${entryLabel(structure, entry)}`}><Play aria-hidden="true" /></button>
+              <li key={index} className={`card${index === playingIndex ? ' is-playing' : ''}`} data-form-index={index}>
+                <div className="form-lead">
+                  <span className="row-grip" title="Drag to move this section" aria-hidden="true"
+                    onPointerDown={(event) => startDrag(event, {
+                      selector: '.form li',
+                      axis: 'y',
+                      place: (row, after) => row.dataset.formIndex ? Number(row.dataset.formIndex) + (after ? 1 : 0) : null,
+                      onDrop: (to) => moveEntryTo(index, to),
+                    })}><GripVertical /></span>
+                  <button type="button" className="icon-button" onClick={() => play(time)} aria-label={`Play from ${entryLabel(structure, entry)}`}><Play aria-hidden="true" /></button>
+                </div>
                 <div className="form-main">
                   <select value={entry.part} aria-label="Part" onChange={(event) => setForm(structure.form.map((item, at) => at === index ? { part: event.target.value } : item))}>
                     {Object.entries(structure.parts).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}

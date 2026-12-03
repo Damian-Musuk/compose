@@ -256,7 +256,7 @@ select {
 
 .chord-cell { position: relative; display: block; }
 
-.chord-cell span {
+.chord-cell .bar-number {
   position: absolute;
   top: 3px;
   left: 7px;
@@ -275,7 +275,41 @@ select {
 
 .chord-cell input:focus { border-color: var(--teal); outline: none; }
 .chord-cell.is-unknown input { border-color: var(--warn); }
-.chord-cell.is-unknown span { color: var(--warn); }
+.chord-cell.is-unknown .bar-number { color: var(--warn); }
+
+/* Drag a bar by its grip; a teal line shows where it will go. */
+.bar-grip {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: grab;
+  touch-action: none;
+}
+.bar-grip svg { width: 14px; height: 14px; }
+.chord-cell:hover .bar-grip, .bar-grip:hover { opacity: 1; }
+.bar-grip:hover { color: var(--teal); background: var(--teal-dim); }
+.chord-cell.is-dragging, .form li.is-dragging { opacity: 0.4; }
+body.is-dragging-item, body.is-dragging-item * { cursor: grabbing !important; user-select: none; }
+.chord-cell.drop-before::before, .chord-cell.drop-after::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  z-index: 1;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--teal);
+  box-shadow: 0 0 8px var(--teal);
+}
+.chord-cell.drop-before::before { left: -5px; }
+.chord-cell.drop-after::after { right: -5px; }
 
 .add-part { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
@@ -321,6 +355,33 @@ select {
 }
 
 .form li.is-playing { border-color: var(--teal); background: var(--teal-dim); }
+.form li { position: relative; }
+.form-lead { display: flex; align-items: center; gap: 4px; }
+.row-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 36px;
+  margin-left: -6px;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.row-grip svg { width: 16px; height: 16px; }
+.row-grip:hover { color: var(--teal); background: var(--teal-dim); }
+.form li.drop-before::before, .form li.drop-after::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--teal);
+  box-shadow: 0 0 8px var(--teal);
+}
+.form li.drop-before::before { top: -6px; }
+.form li.drop-after::after { bottom: -6px; }
 .form-main { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .form-main .muted { font-size: 0.88rem; font-variant-numeric: tabular-nums; }
 .row-actions { display: flex; gap: 4px; }
@@ -415,7 +476,7 @@ select {
 
 /* The bar the click track is on. */
 .chord-cell.is-now input { border-color: var(--teal); background: var(--teal-dim); }
-.chord-cell.is-now span { color: var(--teal); }
+.chord-cell.is-now .bar-number { color: var(--teal); }
 
 /* The transport's buttons: back to the start, back 5 s, play/pause, forward 5 s, stop. */
 .transport-buttons { display: flex; flex: none; align-items: center; gap: 2px; }
@@ -580,7 +641,10 @@ select {
 
 .timing-panel { display: grid; gap: 16px; }
 .timing { display: grid; gap: 2px; padding: 0; list-style: none; }
-.timing-section { margin: 16px 0 6px; color: var(--teal); font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.timing-section { display: flex; align-items: center; gap: 6px; margin: 16px 0 6px; color: var(--teal); font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.timing-section .icon-button { width: 30px; height: 30px; }
+.timing-section .icon-button svg { width: 14px; height: 14px; fill: currentColor; }
+.timing-section.is-playing .icon-button { color: #04201d; background: var(--teal); border-color: var(--teal); }
 .timing li:first-child .timing-section { margin-top: 0; }
 .timing-section .muted { letter-spacing: 0; text-transform: none; font-weight: 500; }
 .timing-line {

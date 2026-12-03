@@ -147,3 +147,40 @@ export function listDrafts(): DraftSummary[] {
       .sort((a, b) => b.saved - a.saved)
   } catch { return [] }
 }
+
+export type BarPlace = { part: string; index: number }
+
+/**
+ * Moves one bar to before `to.index` (which may be one past the last bar), in its own part or another.
+ * Across parts, the words keep their place in the song: the lines after the bar that left come a bar earlier in
+ * its part, and the lines from where it went in come a bar later in the other.
+ */
+export function moveBar(structure: Structure, from: BarPlace, to: BarPlace): Structure {
+  const source = structure.parts[from.part]
+  const target = structure.parts[to.part]
+  if (!source?.bars[from.index] || !target) return structure
+  if (from.part === to.part) {
+    const at = to.index > from.index ? to.index - 1 : to.index
+    if (at === from.index) return structure
+    const bars = [...source.bars]
+    const [bar] = bars.splice(from.index, 1)
+    bars.splice(at, 0, bar)
+    return { ...structure, parts: { ...structure.parts, [from.part]: { ...source, bars } } }
+  }
+  if (source.bars.length <= 1 || target.bars.length >= 64) return structure
+  const perBar = structure.timeSignature[0]
+  const shift = (verses: LyricLine[][] | undefined, move: (beat: number) => number) =>
+    verses?.map((lines) => lines.map((line) => line.beat === undefined ? line : { ...line, beat: move(line.beat) }))
+  const leftAt = from.index * perBar
+  const cameAt = to.index * perBar
+  const sourceBars = source.bars.filter((_, index) => index !== from.index)
+  const targetBars = [...target.bars.slice(0, to.index), source.bars[from.index], ...target.bars.slice(to.index)]
+  return {
+    ...structure,
+    parts: {
+      ...structure.parts,
+      [from.part]: { ...source, bars: sourceBars, verses: shift(source.verses, (beat) => beat >= leftAt + perBar ? beat - perBar : Math.min(beat, leftAt)) },
+      [to.part]: { ...target, bars: targetBars, verses: shift(target.verses, (beat) => beat >= cameAt ? beat + perBar : beat) },
+    },
+  }
+}

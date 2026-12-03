@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Copy, Crosshair, Minus, Plus, Square } from 'lucide-react'
+import { Copy, Crosshair, Minus, Play, Plus, Square } from 'lucide-react'
 import { beatSeconds, setLineBeat, timedLyrics, toLrc } from '../lib/lyrics'
 import { formatTime } from '../lib/lrc'
 import { entryLabel, timeline, type Structure } from '../lib/song'
@@ -34,6 +34,7 @@ export default function TimingPanel({ structure, update, now, playing, play, sto
   const syncing = playing ? syncFrom : null
   const [copied, setCopied] = useState(false)
   const current = playing ? lines.findLastIndex((line) => line.time <= now + 0.02) : -1
+  const playingEntry = playing ? entries.findLastIndex((entry) => entry.time <= now) : -1
 
   const nudge = (index: number, by: number) => {
     const line = lines[index]
@@ -111,7 +112,13 @@ export default function TimingPanel({ structure, update, now, playing, play, sto
           const heading = line.lineIndex === 0
           return (
             <li key={`${line.entryIndex}-${line.lineIndex}`}>
-              {heading && <h3 className="timing-section">{entryLabel(structure, entry)} <span className="muted">· {formatTime(entries[line.entryIndex].time).replace(/\.\d$/, '')}</span></h3>}
+              {heading && (
+                <h3 className={`timing-section${line.entryIndex === playingEntry ? ' is-playing' : ''}`}>
+                  <button type="button" className="icon-button" onClick={() => { setSyncing(null); play(entries[line.entryIndex].time) }}
+                    aria-label={`Play from ${entryLabel(structure, entry)}`} title="Play from this section"><Play aria-hidden="true" /></button>
+                  {entryLabel(structure, entry)} <span className="muted">· {formatTime(entries[line.entryIndex].time).replace(/\.\d$/, '')}</span>
+                </h3>
+              )}
               <div className={`timing-line${line.screen && !heading ? ' is-screen' : ''}${index === current ? ' is-now' : ''}${index === syncing ? ' is-next' : ''}${line.guessed ? ' is-guess' : ''}`}>
                 <button type="button" className="icon-button" onClick={() => startSync(index)} aria-label={`Sync from “${line.text}”`} title="Sync from this line"><Crosshair aria-hidden="true" /></button>
                 <span className="timing-text">{line.text}</span>
