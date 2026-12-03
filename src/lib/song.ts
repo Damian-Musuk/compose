@@ -90,6 +90,14 @@ export function structureFromLrc(sections: LrcSection[], bpm: number, songLength
 }
 
 const draftKey = (id: string) => `compose-draft-${id}`
+const draftIndexKey = 'compose-drafts'
+
+export type DraftSummary = { id: string; title: string; saved: number; isNew: boolean }
+type DraftIndex = Record<string, { title: string; saved: number; isNew: boolean }>
+
+const readIndex = (): DraftIndex => {
+  try { return JSON.parse(localStorage.getItem(draftIndexKey) ?? '{}') as DraftIndex } catch { return {} }
+}
 
 /** Drafts live on this device until publish is built. */
 export function loadDraft(id: string): Structure | null {
@@ -99,9 +107,33 @@ export function loadDraft(id: string): Structure | null {
   } catch { return null }
 }
 
-export function saveDraft(id: string, structure: Structure | null) {
+/** Saves (or with null, drops) a song's draft, and keeps its title so the song list can show it. */
+export function saveDraft(id: string, structure: Structure | null, about?: { title: string; isNew: boolean }) {
   try {
-    if (structure) localStorage.setItem(draftKey(id), JSON.stringify(structure))
-    else localStorage.removeItem(draftKey(id))
+    const index = readIndex()
+    if (structure) {
+      localStorage.setItem(draftKey(id), JSON.stringify(structure))
+      index[id] = { title: about?.title ?? index[id]?.title ?? id, isNew: about?.isNew ?? index[id]?.isNew ?? false, saved: Date.now() }
+    } else {
+      localStorage.removeItem(draftKey(id))
+      delete index[id]
+    }
+    localStorage.setItem(draftIndexKey, JSON.stringify(index))
   } catch { /* Not saved: private browsing or storage full. */ }
+}
+
+/** "three-second-rule" → "Three Second Rule", for drafts saved before their title was kept. */
+const titleFromId = (id: string) => id.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
+
+/** Every song with a draft on this device, most recently changed first. */
+export function listDrafts(): DraftSummary[] {
+  try {
+    const index = readIndex()
+    const ids = Object.keys(localStorage)
+      .filter((key) => key.startsWith('compose-draft-'))
+      .map((key) => key.slice('compose-draft-'.length))
+    return ids
+      .map((id) => ({ id, title: index[id]?.title ?? titleFromId(id), saved: index[id]?.saved ?? 0, isNew: index[id]?.isNew ?? false }))
+      .sort((a, b) => b.saved - a.saved)
+  } catch { return [] }
 }

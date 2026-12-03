@@ -421,3 +421,8 @@ select {
   .transport { gap: 10px; }
   .transport-time { display: none; }
 }
+
+/* Song list: the buttons that open Originals and Covers. */
+.view-lists { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 6px; }
+.view-lists .chip { min-height: 40px; padding: 0 16px; font-size: 0.95rem; }
+.view-lists .chip[aria-expanded="true"] { color: var(--text); border-color: var(--teal); }
