@@ -22,6 +22,10 @@ export type Structure = {
   form: FormEntry[]
   /** The whole lyric as pasted: [Headings], and a line break for each screen. */
   lyrics?: string
+  /** The official recording: its file name and length in seconds. The audio itself is kept in this browser. */
+  recording?: { file: string; length: number }
+  /** Where the song is published: its page, and its video. */
+  links?: { page?: string; video?: string }
 }
 
 export const partNames = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Bridge', 'Interlude', 'Instrumental', 'Outro', 'End']

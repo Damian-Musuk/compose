@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { ChevronLeft, CloudUpload, Info, ListOrdered, MicVocal, MonitorPlay, Music, Piano, Timer, type LucideIcon } from 'lucide-react'
 import { GitHubError, readSongFile } from '../lib/github'
 import { lrcSections, type LrcSection } from '../lib/lrc'
+import { deleteRecording } from '../lib/recording'
 import { loadDraft, newStructure, saveDraft, structureFromLrc, type Structure } from '../lib/song'
 import StructureEditor, { type Tab } from './StructureEditor'
 
@@ -66,6 +67,7 @@ export default function SongPage({ token }: { token: string }) {
   }
   const discard = () => {
     saveDraft(id, null)
+    void deleteRecording(id)
     setHasDraft(false)
     setStructure((song?.meta.compose as Structure | undefined) ?? (song?.isNew ? newStructure() : null))
   }
@@ -97,7 +99,7 @@ export default function SongPage({ token }: { token: string }) {
       )}
 
       {structure && song && (
-        <StructureEditor structure={structure} onChange={change} tab={tab} title={String(song.meta.title ?? id)}
+        <StructureEditor songId={id} structure={structure} onChange={change} tab={tab} title={String(song.meta.title ?? id)}
           lrc={song.lrc} hasDraft={hasDraft} onDiscard={discard} />
       )}
 

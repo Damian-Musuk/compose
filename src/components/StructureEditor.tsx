@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ListRestart, Minus, Play, Plus, Square, Trash2 } from 'lucide-react'
-import { playClick, type Click } from '../lib/click'
-import { formatTime } from '../lib/lrc'
+import { ArrowDown, ArrowUp, FastForward, ListRestart, Minus, Pause, Play, Plus, Rewind, SkipBack, Square, Trash2 } from 'lucide-react'
+import { audioContext, songLength, startPlayback, type Playback } from '../lib/click'
+import { clockTime, formatTime } from '../lib/lrc'
+import { deleteRecording, loadRecording, saveRecording } from '../lib/recording'
+import RecordingCard, { type RecordingStatus } from './RecordingCard'
 import ChordGrid from './ChordGrid'
 import MidiChords from './MidiChords'
 import LyricsPanel from './LyricsPanel'
@@ -20,6 +22,7 @@ const timing = (structure: Structure) => JSON.stringify([structure.bpm, structur
 export type Tab = 'info' | 'chords' | 'melody' | 'lyrics' | 'order' | 'timing' | 'preview' | 'publish'
 
 type Props = {
+  songId: string
   structure: Structure
   onChange: (structure: Structure) => void
   tab: Tab
@@ -79,41 +82,102 @@ function TapTempo({ onTempo }: { onTempo: (bpm: number) => void }) {
   )
 }
 
-export default function StructureEditor({ structure, onChange, tab, title, lrc, hasDraft, onDiscard }: Props) {
-  const [playingFrom, setPlayingFrom] = useState<number | null>(null)
-  const [now, setNow] = useState(0)
-  const clickRef = useRef<Click | null>(null)
-  const { entries, bars, length } = timeline(structure)
+const clickSetting = 'compose-click'
 
-  const stop = () => { clickRef.current?.stop(); clickRef.current = null; setPlayingFrom(null) }
-  const play = (from: number) => {
-    stop()
-    clickRef.current = playClick(structure, from, stop)
-    setPlayingFrom(from)
-    setNow(from)
+export default function StructureEditor({ songId, structure, onChange, tab, title, lrc, hasDraft, onDiscard }: Props) {
+  const [playingFrom, setPlayingFrom] = useState<number | null>(null)
+  // Where the transport is: the playing position, or where it was paused.
+  const [now, setNow] = useState(0)
+  const [clickOn, setClickOn] = useState(() => localStorage.getItem(clickSetting) !== 'off')
+  const [audio, setAudio] = useState<AudioBuffer | null>(null)
+  const [audioStatus, setAudioStatus] = useState<RecordingStatus>('loading')
+  const playbackRef = useRef<Playback | null>(null)
+  const { entries, bars } = timeline(structure)
+  const recording = structure.recording ? audio : null
+  const total = songLength(structure, recording)
+
+  // The recording is kept in this browser; decode it once, onto the clock the click plays on.
+  useEffect(() => {
+    let live = true
+    loadRecording(songId)
+      .then(async (saved) => {
+        if (!saved) { if (live) setAudioStatus('none'); return }
+        const buffer = await audioContext().decodeAudioData(await saved.blob.arrayBuffer())
+        if (live) { setAudio(buffer); setAudioStatus('ready') }
+      })
+      .catch(() => { if (live) setAudioStatus('failed') })
+    return () => { live = false }
+  }, [songId])
+
+  const halt = () => { playbackRef.current?.stop(); playbackRef.current = null; setPlayingFrom(null) }
+  const start = (song: Structure, from: number, sound: AudioBuffer | null) => {
+    playbackRef.current?.stop()
+    const at = Math.max(0, from)
+    playbackRef.current = startPlayback({ structure: song, from: at, recording: sound, click: clickOn, onEnd: stop })
+    setPlayingFrom(at)
+    setNow(at)
   }
-  useEffect(() => () => clickRef.current?.stop(), [])
+  const play = (from: number) => start(structure, from, recording)
+  /** Stops and goes back to the start. */
+  function stop() { halt(); setNow(0) }
+  /** Stops where it is, to carry on from there. */
+  const pause = () => { if (playbackRef.current) setNow(playbackRef.current.position()); halt() }
+  const position = () => playbackRef.current?.position() ?? now
+  const seek = (to: number) => {
+    const at = Math.min(Math.max(0, to), total)
+    if (playbackRef.current) play(at); else setNow(at)
+  }
+  const toggleClick = (on: boolean) => {
+    setClickOn(on)
+    playbackRef.current?.setClick(on)
+    localStorage.setItem(clickSetting, on ? 'on' : 'off')
+  }
+  useEffect(() => () => playbackRef.current?.stop(), [])
   useEffect(() => {
     if (playingFrom === null) return
     let frame = requestAnimationFrame(function follow() {
-      if (clickRef.current) setNow(clickRef.current.position())
+      if (playbackRef.current) setNow(playbackRef.current.position())
       frame = requestAnimationFrame(follow)
     })
     return () => cancelAnimationFrame(frame)
   }, [playingFrom])
-  // A change to the timing while the click plays restarts it from the same place, in the new timing.
-  // Chords, names and keys don't touch the timing, so typing them leaves the click alone.
+  // A change to the timing while it plays restarts it from the same place, in the new timing.
+  // Chords, names and keys don't touch the timing, so typing them leaves the playback alone.
   const update = (next: Structure) => {
     onChange(next)
-    if (clickRef.current && timing(next) !== timing(structure)) {
-      const at = clickRef.current.position(); stop(); clickRef.current = playClick(next, at, stop); setPlayingFrom(at)
+    if (playbackRef.current && timing(next) !== timing(structure)) start(next, playbackRef.current.position(), next.recording ? audio : null)
+  }
+
+  const uploadRecording = async (file: File) => {
+    halt()
+    setAudioStatus('loading')
+    try {
+      const buffer = await audioContext().decodeAudioData(await file.arrayBuffer())
+      await saveRecording(songId, file)
+      setAudio(buffer)
+      setAudioStatus('ready')
+      update({ ...structure, recording: { file: file.name, length: Math.round(buffer.duration * 100) / 100 } })
+    } catch {
+      setAudioStatus(structure.recording && audio ? 'ready' : 'failed')
     }
+  }
+  const removeRecording = () => {
+    halt()
+    void deleteRecording(songId)
+    setAudio(null)
+    setAudioStatus('none')
+    const next = { ...structure }
+    delete next.recording
+    update(next)
   }
 
   const playing = playingFrom !== null
   const playingIndex = playing ? entries.findLastIndex((entry) => entry.time <= now) : -1
-  // Where the click is: the section, the bar within it, and the beat within the bar.
-  const current = entries[playingIndex]
+  // Where the transport is: the section, the bar within it, and the beat within the bar.
+  const atIndex = entries.findLastIndex((entry) => entry.time <= now)
+  const current = playing ? entries[playingIndex] : undefined
+  const here = entries[atIndex]
+  const hereBar = here ? Math.floor((now - here.time) / barSeconds(structure)) : -1
   const beats = structure.timeSignature[0]
   const beatLength = barSeconds(structure) / beats
   const sinceStart = now - structure.startOffset
@@ -163,9 +227,15 @@ export default function StructureEditor({ structure, onChange, tab, title, lrc, 
   return (
     <div className="structure">
       <div className={`transport${playing ? ' is-playing' : ''}`}>
-        <button type="button" className="play-button" onClick={() => playing ? stop() : play(structure.startOffset)}>
-          {playing ? <><Square aria-hidden="true" />Stop</> : <><Play aria-hidden="true" />Click track</>}
-        </button>
+        <div className="transport-buttons" role="group" aria-label="Transport">
+          <button type="button" className="transport-button" onClick={() => seek(0)} aria-label="Start from the beginning" title="Start from the beginning"><SkipBack aria-hidden="true" /></button>
+          <button type="button" className="transport-button" onClick={() => seek(position() - 5)} aria-label="Back 5 seconds" title="Back 5 seconds"><Rewind aria-hidden="true" /></button>
+          <button type="button" className="play-button" onClick={() => playing ? pause() : play(now >= total ? 0 : now)} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause' : 'Play'}>
+            {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          </button>
+          <button type="button" className="transport-button" onClick={() => seek(position() + 5)} aria-label="Forward 5 seconds" title="Forward 5 seconds"><FastForward aria-hidden="true" /></button>
+          <button type="button" className="transport-button" onClick={stop} disabled={!playing && now === 0} aria-label="Stop" title="Stop, back to the start"><Square aria-hidden="true" /></button>
+        </div>
         <div className="beats" aria-hidden="true">
           {Array.from({ length: beats }, (_, beat) => (
             <span key={beat} className={`beat${beat === 0 ? ' is-one' : ''}${beat === beatInBar ? ' is-on' : ''}`}
@@ -173,11 +243,14 @@ export default function StructureEditor({ structure, onChange, tab, title, lrc, 
           ))}
         </div>
         <span className="transport-text">
-          {!playing ? `${structure.bpm} bpm · ${structure.timeSignature.join('/')}`
-            : current ? <><b>{entryLabel(structure, current.entry)}</b> · bar {barInPart + 1} of {current.bars}</>
-              : 'Counting in…'}
+          {here && now < timeline(structure).length ? <><b>{entryLabel(structure, here.entry)}</b> · bar {hereBar + 1} of {here.bars}</>
+            : playing && now < structure.startOffset ? 'Counting in…'
+              : `${structure.bpm} bpm · ${structure.timeSignature.join('/')}${recording ? ' · with recording' : ''}`}
         </span>
-        <span className="muted transport-time">{formatTime(playing ? Math.max(0, now) : length).replace(/\.\d$/, '')}</span>
+        <span className="muted transport-time">{clockTime(now)} / {clockTime(total)}</span>
+        <label className="click-toggle" title="Play the click track">
+          <input type="checkbox" checked={clickOn} onChange={(event) => toggleClick(event.target.checked)} />Click
+        </label>
       </div>
       {tab === 'info' && <>
       <section className="card info-title">
@@ -202,8 +275,9 @@ export default function StructureEditor({ structure, onChange, tab, title, lrc, 
             {signatures.map((signature) => <option key={signature.join('/')}>{signature.join('/')}</option>)}
           </select>
         </label>
-        <p className="muted summary">{bars} bars · {formatTime(length).replace(/\.\d$/, '')}</p>
+        <p className="muted summary">{bars} bars · {clockTime(timeline(structure).length)}</p>
       </section>
+      <RecordingCard structure={structure} update={update} status={audioStatus} onUpload={uploadRecording} onRemove={removeRecording} />
       {hasDraft && (
         <p className="draft-bar">
           <span>Draft saved on this device. Publishing to the songs site comes in a later step.</span>
@@ -296,7 +370,7 @@ export default function StructureEditor({ structure, onChange, tab, title, lrc, 
       </>}
 
       {tab === 'timing' && (
-        <TimingPanel structure={structure} update={update} now={now} playing={playing} play={play} stop={stop}
+        <TimingPanel structure={structure} update={update} now={now} playing={playing} play={play} stop={pause}
           startsAt={<NumberField value={structure.startOffset} min={0} step={0.01} onCommit={(startOffset) => update({ ...structure, startOffset })} />} />
       )}
 

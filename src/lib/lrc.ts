@@ -29,3 +29,9 @@ export function formatTime(seconds: number) {
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${(seconds % 60).toFixed(1).padStart(4, '0')}`
 }
+
+/** Whole seconds, "4:10": for lengths and the transport. */
+export function clockTime(seconds: number) {
+  const whole = Math.max(0, Math.round(seconds))
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}

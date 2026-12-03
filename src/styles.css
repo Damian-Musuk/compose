@@ -417,9 +417,69 @@ select {
 .chord-cell.is-now input { border-color: var(--teal); background: var(--teal-dim); }
 .chord-cell.is-now span { color: var(--teal); }
 
+/* The transport's buttons: back to the start, back 5 s, play/pause, forward 5 s, stop. */
+.transport-buttons { display: flex; flex: none; align-items: center; gap: 2px; }
+.transport-buttons .play-button { justify-content: center; width: 44px; min-height: 44px; padding: 0; margin: 0 4px; }
+.transport-buttons .play-button svg { width: 20px; height: 20px; fill: currentColor; }
+.transport-button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text);
+  background: transparent;
+}
+.transport-button svg { width: 18px; height: 18px; }
+.transport-button:hover:not(:disabled) { color: var(--teal); background: var(--teal-dim); }
+.transport-button:disabled { opacity: 0.35; }
+.transport-button:not(:nth-child(5)) svg { fill: currentColor; }
+
+.click-toggle { display: inline-flex; flex: none; flex-direction: row; align-items: center; gap: 6px; color: var(--muted); font-size: 0.88rem; cursor: pointer; }
+.click-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal); }
+
+@media (max-width: 700px) {
+  .transport { flex-wrap: wrap; gap: 6px 12px; padding: 8px 14px; border-radius: 22px; }
+  .transport-text { order: 5; flex: 1 1 30%; padding-left: 4px; }
+  .transport-time { order: 6; }
+  .click-toggle { order: 7; }
+}
+
+/* Info: the official recording. */
+.recording h2 { margin-top: 0; }
+.recording .hint { margin: 10px 0 0; }
+.upload-drop {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 22px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: transparent;
+  text-align: center;
+}
+.upload-drop:hover:not(:disabled) { border-color: var(--teal); }
+.upload-drop > svg { width: 26px; height: 26px; color: var(--teal); }
+.upload-drop .muted { max-width: 46ch; font-size: 0.88rem; }
+.recording-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
+.recording-file > svg { width: 26px; height: 26px; color: var(--teal); }
+.recording-file > div:nth-child(2) { display: grid; min-width: 0; }
+.recording-file b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recording-file .muted { font-size: 0.86rem; }
+.recording-length { display: grid; justify-items: end; }
+.recording-length .muted { font-size: 0.78rem; }
+.recording-length b { color: var(--teal); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.link-input { display: flex; align-items: center; gap: 6px; }
+.link-input input { flex: 1; min-width: 0; }
 @media (max-width: 560px) {
-  .transport { gap: 10px; }
-  .transport-time { display: none; }
+  .recording-file { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .recording-file .row-actions { grid-column: 1 / -1; justify-content: flex-end; }
+  .links { grid-template-columns: 1fr; }
 }
 
 /* Song list: the buttons that open Originals and Covers. */
