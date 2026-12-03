@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "compose",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-09-04",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // API calls go to the Worker; everything else is served straight from dist.
+    "run_worker_first": ["/api/*"]
+  },
+  // The same bucket songs.damian-mus.uk plays audio from: publish uploads drums, bass and mix here.
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "songs-media" }
+  ],
+  "vars": {
+    "SONGS_REPO": "Damian-Musuk/songs"
+  },
+  "routes": [{ "pattern": "compose.damian-mus.uk", "custom_domain": true }]
+}
