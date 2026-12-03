@@ -1,0 +1,156 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Minus, Play, Plus, Square, Trash2 } from 'lucide-react'
+import { playClick, type Click } from '../lib/click'
+import { formatTime } from '../lib/lrc'
+import { emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
+
+const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
+
+type Props = { structure: Structure; onChange: (structure: Structure) => void }
+
+export default function StructureEditor({ structure, onChange }: Props) {
+  const [playingFrom, setPlayingFrom] = useState<number | null>(null)
+  const [now, setNow] = useState(0)
+  const clickRef = useRef<Click | null>(null)
+  const { entries, bars, length } = timeline(structure)
+
+  const stop = () => { clickRef.current?.stop(); clickRef.current = null; setPlayingFrom(null) }
+  const play = (from: number) => {
+    stop()
+    clickRef.current = playClick(structure, from, stop)
+    setPlayingFrom(from)
+  }
+  useEffect(() => () => clickRef.current?.stop(), [])
+  useEffect(() => {
+    if (playingFrom === null) return
+    let frame = requestAnimationFrame(function follow() {
+      if (clickRef.current) setNow(clickRef.current.position())
+      frame = requestAnimationFrame(follow)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [playingFrom])
+  // A change to the structure while the click plays restarts it from the same place, in the new timing.
+  const update = (next: Structure) => {
+    onChange(next)
+    if (clickRef.current) { const at = clickRef.current.position(); stop(); clickRef.current = playClick(next, at, stop); setPlayingFrom(at) }
+  }
+
+  const playingIndex = playingFrom === null ? -1 : entries.findLastIndex((entry) => entry.time <= now)
+  const usage = (key: string) => structure.form.filter((entry) => entry.part === key).length
+
+  const setPart = (key: string, change: Partial<Structure['parts'][string]>) =>
+    update({ ...structure, parts: { ...structure.parts, [key]: { ...structure.parts[key], ...change } } })
+  const setBarCount = (key: string, count: number) => {
+    const bars = structure.parts[key].bars
+    const next = Math.max(1, Math.min(64, count))
+    setPart(key, { bars: next <= bars.length ? bars.slice(0, next) : [...bars, ...emptyBars(next - bars.length)] })
+  }
+  const addPart = (label: string) => {
+    let key = partKey(label)
+    for (let number = 2; structure.parts[key]; number += 1) key = `${partKey(label)}-${number}`
+    const name = key === partKey(label) ? label : `${label} ${key.split('-').pop()}`
+    update({ ...structure, parts: { ...structure.parts, [key]: { label: name, bars: emptyBars(8) } }, form: [...structure.form, { part: key }] })
+  }
+  const removePart = (key: string) => {
+    const parts = { ...structure.parts }
+    delete parts[key]
+    update({ ...structure, parts, form: structure.form.filter((entry) => entry.part !== key) })
+  }
+  const setForm = (form: Structure['form']) => update({ ...structure, form })
+  const moveEntry = (index: number, by: number) => {
+    const form = [...structure.form]
+    const [entry] = form.splice(index, 1)
+    form.splice(index + by, 0, entry)
+    setForm(form)
+  }
+
+  return (
+    <div className="structure">
+      <section className="card settings">
+        <label><span>Tempo (bpm)</span>
+          <input type="number" min="30" max="260" value={structure.bpm}
+            onChange={(event) => { const bpm = Number(event.target.value); if (bpm >= 30 && bpm <= 260) update({ ...structure, bpm }) }} />
+        </label>
+        <label><span>Key</span>
+          <select value={structure.key} onChange={(event) => update({ ...structure, key: event.target.value })}>
+            {keys.map((key) => <option key={key}>{key}</option>)}
+          </select>
+        </label>
+        <label><span>Time</span>
+          <select value={structure.timeSignature.join('/')}
+            onChange={(event) => update({ ...structure, timeSignature: event.target.value.split('/').map(Number) as [number, number] })}>
+            {signatures.map((signature) => <option key={signature.join('/')}>{signature.join('/')}</option>)}
+          </select>
+        </label>
+        <label><span>Starts at (s)</span>
+          <input type="number" min="0" step="0.01" value={structure.startOffset}
+            onChange={(event) => update({ ...structure, startOffset: Math.max(0, Number(event.target.value) || 0) })} />
+        </label>
+        <p className="muted summary">{bars} bars · {formatTime(length).replace(/\.\d$/, '')}</p>
+      </section>
+
+      <section>
+        <h2>Parts</h2>
+        <p className="hint">Each part is written once. Its bars, chords and drums are shared by every time it comes round.</p>
+        <ul className="parts">
+          {Object.entries(structure.parts).map(([key, part]) => (
+            <li key={key} className="card">
+              <input className="part-name" value={part.label} aria-label="Part name" onChange={(event) => setPart(key, { label: event.target.value })} />
+              <div className="stepper" role="group" aria-label={`${part.label} bars`}>
+                <button type="button" onClick={() => setBarCount(key, part.bars.length - 1)} aria-label="One bar fewer"><Minus aria-hidden="true" /></button>
+                <input type="number" min="1" max="64" value={part.bars.length} aria-label="Bars" onChange={(event) => setBarCount(key, Number(event.target.value))} />
+                <button type="button" onClick={() => setBarCount(key, part.bars.length + 1)} aria-label="One bar more"><Plus aria-hidden="true" /></button>
+                <span className="muted">bars</span>
+              </div>
+              <span className="muted used">{usage(key)}×{part.verses?.length ? ` · ${part.verses.length} ${part.verses.length === 1 ? 'verse' : 'verses'} of words` : ''}</span>
+              <button type="button" className="icon-button" onClick={() => removePart(key)} aria-label={`Remove ${part.label}`} title="Remove part"><Trash2 aria-hidden="true" /></button>
+            </li>
+          ))}
+        </ul>
+        <div className="add-part">
+          {partNames.map((name) => <button key={name} type="button" className="chip" onClick={() => addPart(name)}><Plus aria-hidden="true" />{name}</button>)}
+        </div>
+      </section>
+
+      <section>
+        <div className="section-title">
+          <h2>Running order</h2>
+          <button type="button" className="play-button" onClick={() => playingFrom === null ? play(structure.startOffset) : stop()}>
+            {playingFrom === null ? <><Play aria-hidden="true" />Click track</> : <><Square aria-hidden="true" />Stop</>}
+          </button>
+        </div>
+        <ol className="form">
+          {entries.map(({ entry, bars: count, time }, index) => {
+            const part = structure.parts[entry.part]
+            return (
+              <li key={index} className={`card${index === playingIndex ? ' is-playing' : ''}`}>
+                <button type="button" className="icon-button" onClick={() => play(time)} aria-label={`Play from ${entryLabel(structure, entry)}`}><Play aria-hidden="true" /></button>
+                <div className="form-main">
+                  <select value={entry.part} aria-label="Part" onChange={(event) => setForm(structure.form.map((item, at) => at === index ? { part: event.target.value } : item))}>
+                    {Object.entries(structure.parts).map(([key, option]) => <option key={key} value={key}>{option.label}</option>)}
+                  </select>
+                  {(part?.verses?.length ?? 0) > 1 && (
+                    <select value={entry.verse ?? 1} aria-label="Words" onChange={(event) => setForm(structure.form.map((item, at) => at === index ? { ...item, verse: Number(event.target.value) } : item))}>
+                      {part!.verses!.map((_, verse) => <option key={verse} value={verse + 1}>Words {verse + 1}</option>)}
+                    </select>
+                  )}
+                  <span className="muted">{entryLabel(structure, entry)} · {count} bars · {formatTime(time).replace(/\.\d$/, '')}</span>
+                </div>
+                <div className="row-actions">
+                  <button type="button" className="icon-button" disabled={index === 0} onClick={() => moveEntry(index, -1)} aria-label="Move up"><ArrowUp aria-hidden="true" /></button>
+                  <button type="button" className="icon-button" disabled={index === entries.length - 1} onClick={() => moveEntry(index, 1)} aria-label="Move down"><ArrowDown aria-hidden="true" /></button>
+                  <button type="button" className="icon-button" onClick={() => setForm(structure.form.filter((_, at) => at !== index))} aria-label="Remove from running order"><Trash2 aria-hidden="true" /></button>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+        {Object.keys(structure.parts).length > 0 && (
+          <button type="button" className="chip" onClick={() => setForm([...structure.form, { part: structure.form.at(-1)?.part ?? Object.keys(structure.parts)[0] }])}>
+            <Plus aria-hidden="true" />Add to running order
+          </button>
+        )}
+      </section>
+    </div>
+  )
+}

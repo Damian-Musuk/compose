@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes } from 'react-router'
+import { Route, Routes, useParams } from 'react-router'
 import SignIn from './components/SignIn'
 import SongList from './components/SongList'
 import SongPage from './components/SongPage'
@@ -28,7 +28,13 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<SongList token={session.token} login={session.login} onSignOut={signOut} />} />
-      <Route path="/song/:id" element={<SongPage token={session.token} />} />
+      <Route path="/song/:id" element={<SongRoute token={session.token} />} />
     </Routes>
   )
+}
+
+/** A fresh song page for each song, so one song's draft never shows on another. */
+function SongRoute({ token }: { token: string }) {
+  const { id = '' } = useParams()
+  return <SongPage key={id} token={token} />
 }

@@ -1,0 +1,107 @@
+// The song structure compose keeps under "compose" in public/songs/<id>/meta.json.
+// See the "Compose webapp plan" doc: parts are defined once, the form is the running order.
+import type { LrcSection } from './lrc'
+
+export type Bar = { chords: string[]; melody?: string }
+export type LyricLine = { text: string; time?: number }
+export type Part = { label: string; bars: Bar[]; drums?: string; bass?: string; verses?: LyricLine[][] }
+export type FormEntry = { part: string; label?: string; verse?: number; ending?: number }
+
+export type Structure = {
+  version: 1
+  bpm: number
+  timeSignature: [number, number]
+  key: string
+  /** Seconds of audio before bar 1. */
+  startOffset: number
+  parts: Record<string, Part>
+  form: FormEntry[]
+}
+
+export const partNames = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Bridge', 'Interlude', 'Instrumental', 'Outro', 'End']
+export const keys = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B',
+  'Cm', 'C#m', 'Dm', 'D#m', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm']
+
+export const emptyBars = (count: number): Bar[] => Array.from({ length: count }, () => ({ chords: [] }))
+
+export function newStructure(): Structure {
+  return {
+    version: 1, bpm: 90, timeSignature: [4, 4], key: 'C', startOffset: 0,
+    parts: {
+      intro: { label: 'Intro', bars: emptyBars(4) },
+      verse: { label: 'Verse', bars: emptyBars(8) },
+      chorus: { label: 'Chorus', bars: emptyBars(8) },
+    },
+    form: [{ part: 'intro' }, { part: 'verse', verse: 1 }, { part: 'chorus' }, { part: 'verse', verse: 2 }, { part: 'chorus' }],
+  }
+}
+
+export const barSeconds = (structure: Structure) => structure.timeSignature[0] * 60 / structure.bpm
+
+/** "Verse 2" → "verse", "Pre-Chorus" → "pre-chorus". */
+export const partKey = (label: string) => label.toLowerCase().replace(/\s+\d+$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part'
+
+/** The label a form entry shows: its own, else the part's with the verse number ("Verse 2"). */
+export function entryLabel(structure: Structure, entry: FormEntry) {
+  if (entry.label) return entry.label
+  const part = structure.parts[entry.part]
+  const numbered = entry.verse && structure.form.some((other) => other.part === entry.part && (other.verse ?? 1) !== entry.verse)
+  return `${part?.label ?? entry.part}${numbered ? ` ${entry.verse}` : ''}`
+}
+
+/** Where each form entry starts, in bars and seconds. */
+export function timeline(structure: Structure) {
+  const seconds = barSeconds(structure)
+  let bar = 0
+  const entries = structure.form.map((entry) => {
+    const bars = structure.parts[entry.part]?.bars.length ?? 0
+    const start = { entry, bar, bars, time: structure.startOffset + bar * seconds }
+    bar += bars
+    return start
+  })
+  return { entries, bars: bar, length: structure.startOffset + bar * seconds }
+}
+
+/**
+ * A first structure from a song's timed lyrics: each heading becomes a form entry, repeated headings
+ * ("Chorus", "Chorus 2") share one part, each part's bar count comes from its first occurrence at the
+ * given bpm, and every lyric line keeps the time it already has.
+ */
+export function structureFromLrc(sections: LrcSection[], bpm: number, songLength?: number): Structure {
+  const structure: Structure = { ...newStructure(), bpm, parts: {}, form: [], startOffset: sections[0]?.time ?? 0 }
+  const seconds = barSeconds(structure)
+  sections.forEach((section, index) => {
+    const end = sections[index + 1]?.time ?? songLength ?? section.time + (section.lines.length || 1) * 2 * seconds
+    const bars = Math.max(1, Math.round((end - section.time) / seconds))
+    const key = partKey(section.name)
+    const part = structure.parts[key] ??= {
+      label: section.name.replace(/\s+\d+$/, ''), bars: emptyBars(bars), verses: [],
+    }
+    const entry: FormEntry = { part: key }
+    if (section.lines.length) {
+      part.verses!.push(section.lines.map((line) => ({ text: line.text, time: line.time })))
+      entry.verse = part.verses!.length
+    }
+    if (section.name !== part.label && !/^(verse|chorus)\s+\d+$/i.test(section.name)) entry.label = section.name
+    structure.form.push(entry)
+  })
+  for (const part of Object.values(structure.parts)) if (!part.verses?.length) delete part.verses
+  return structure
+}
+
+const draftKey = (id: string) => `compose-draft-${id}`
+
+/** Drafts live on this device until publish is built. */
+export function loadDraft(id: string): Structure | null {
+  try {
+    const saved = localStorage.getItem(draftKey(id))
+    return saved ? JSON.parse(saved) as Structure : null
+  } catch { return null }
+}
+
+export function saveDraft(id: string, structure: Structure | null) {
+  try {
+    if (structure) localStorage.setItem(draftKey(id), JSON.stringify(structure))
+    else localStorage.removeItem(draftKey(id))
+  } catch { /* Not saved: private browsing or storage full. */ }
+}
