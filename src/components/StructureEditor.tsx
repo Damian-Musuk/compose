@@ -8,6 +8,30 @@ const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
 
 type Props = { structure: Structure; onChange: (structure: Structure) => void }
 
+type NumberFieldProps = { value: number; min: number; max?: number; step?: number; onCommit: (value: number) => void }
+
+/**
+ * A number input you can type into freely: what you type stays in the box, and the value is applied as soon
+ * as it is a number in range. Leaving the box puts it back to the nearest allowed value.
+ */
+function NumberField({ value, min, max = Infinity, step, onCommit }: NumberFieldProps) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const inRange = (number: number) => Number.isFinite(number) && number >= min && number <= max
+  return (
+    <input type="number" min={min} max={Number.isFinite(max) ? max : undefined} step={step} value={draft ?? String(value)}
+      onChange={(event) => {
+        const text = event.target.value
+        setDraft(text)
+        if (text.trim() !== '' && inRange(Number(text)) && Number(text) !== value) onCommit(Number(text))
+      }}
+      onBlur={() => {
+        const number = Number(draft)
+        if (draft !== null && draft.trim() !== '' && Number.isFinite(number) && !inRange(number)) onCommit(Math.min(max, Math.max(min, number)))
+        setDraft(null)
+      }} />
+  )
+}
+
 export default function StructureEditor({ structure, onChange }: Props) {
   const [playingFrom, setPlayingFrom] = useState<number | null>(null)
   const [now, setNow] = useState(0)
@@ -68,8 +92,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
     <div className="structure">
       <section className="card settings">
         <label><span>Tempo (bpm)</span>
-          <input type="number" min="30" max="260" value={structure.bpm}
-            onChange={(event) => { const bpm = Number(event.target.value); if (bpm >= 30 && bpm <= 260) update({ ...structure, bpm }) }} />
+          <NumberField value={structure.bpm} min={30} max={260} onCommit={(bpm) => update({ ...structure, bpm })} />
         </label>
         <label><span>Key</span>
           <select value={structure.key} onChange={(event) => update({ ...structure, key: event.target.value })}>
@@ -83,8 +106,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
           </select>
         </label>
         <label><span>Starts at (s)</span>
-          <input type="number" min="0" step="0.01" value={structure.startOffset}
-            onChange={(event) => update({ ...structure, startOffset: Math.max(0, Number(event.target.value) || 0) })} />
+          <NumberField value={structure.startOffset} min={0} step={0.01} onCommit={(startOffset) => update({ ...structure, startOffset })} />
         </label>
         <p className="muted summary">{bars} bars · {formatTime(length).replace(/\.\d$/, '')}</p>
       </section>
