@@ -2,9 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Minus, Play, Plus, Square, Trash2 } from 'lucide-react'
 import { playClick, type Click } from '../lib/click'
 import { formatTime } from '../lib/lrc'
+import ChordGrid from './ChordGrid'
 import { emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
 
 const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
+
+/** Everything the click track's timing depends on, to tell a timing change from any other edit. */
+const timing = (structure: Structure) => JSON.stringify([structure.bpm, structure.timeSignature, structure.startOffset,
+  structure.form.map((entry) => structure.parts[entry.part]?.bars.length ?? 0)])
 
 type Props = { structure: Structure; onChange: (structure: Structure) => void }
 
@@ -53,10 +58,13 @@ export default function StructureEditor({ structure, onChange }: Props) {
     })
     return () => cancelAnimationFrame(frame)
   }, [playingFrom])
-  // A change to the structure while the click plays restarts it from the same place, in the new timing.
+  // A change to the timing while the click plays restarts it from the same place, in the new timing.
+  // Chords, names and keys don't touch the timing, so typing them leaves the click alone.
   const update = (next: Structure) => {
     onChange(next)
-    if (clickRef.current) { const at = clickRef.current.position(); stop(); clickRef.current = playClick(next, at, stop); setPlayingFrom(at) }
+    if (clickRef.current && timing(next) !== timing(structure)) {
+      const at = clickRef.current.position(); stop(); clickRef.current = playClick(next, at, stop); setPlayingFrom(at)
+    }
   }
 
   const playingIndex = playingFrom === null ? -1 : entries.findLastIndex((entry) => entry.time <= now)
@@ -126,6 +134,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
               </div>
               <span className="muted used">{usage(key)}×{part.verses?.length ? ` · ${part.verses.length} ${part.verses.length === 1 ? 'verse' : 'verses'} of words` : ''}</span>
               <button type="button" className="icon-button" onClick={() => removePart(key)} aria-label={`Remove ${part.label}`} title="Remove part"><Trash2 aria-hidden="true" /></button>
+              <ChordGrid label={part.label} bars={part.bars} onChange={(bars) => setPart(key, { bars })} />
             </li>
           ))}
         </ul>

@@ -246,6 +246,37 @@ select {
 .stepper .muted { margin-left: 4px; font-size: 0.85rem; }
 .used { font-size: 0.85rem; white-space: nowrap; }
 
+/* A part's bars, four to a row like a chord chart. */
+.chord-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chord-cell { position: relative; display: block; }
+
+.chord-cell span {
+  position: absolute;
+  top: 3px;
+  left: 7px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.chord-cell input {
+  min-height: 48px;
+  padding: 14px 8px 2px;
+  font-weight: 600;
+  background: var(--surface-2);
+}
+
+.chord-cell input:focus { border-color: var(--teal); outline: none; }
+.chord-cell.is-unknown input { border-color: var(--warn); }
+.chord-cell.is-unknown span { color: var(--warn); }
+
 .add-part { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
 .chip {
@@ -331,4 +362,5 @@ select {
   .parts .used { grid-column: 1; }
   .form li { grid-template-columns: auto minmax(0, 1fr); }
   .row-actions { grid-column: 2; }
+  .chord-cell input { padding-inline: 6px; font-size: 0.9rem; }
 }
