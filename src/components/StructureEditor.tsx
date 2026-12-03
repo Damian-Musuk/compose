@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Minus, Play, Plus, Square, Trash2 } from 'lucide-re
 import { playClick, type Click } from '../lib/click'
 import { formatTime } from '../lib/lrc'
 import ChordGrid from './ChordGrid'
-import { emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
+import MidiChords from './MidiChords'
+import { barSeconds, emptyBars, entryLabel, keys, partKey, partNames, timeline, type Structure } from '../lib/song'
 
 const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
 
@@ -48,6 +49,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
     stop()
     clickRef.current = playClick(structure, from, stop)
     setPlayingFrom(from)
+    setNow(from)
   }
   useEffect(() => () => clickRef.current?.stop(), [])
   useEffect(() => {
@@ -67,7 +69,16 @@ export default function StructureEditor({ structure, onChange }: Props) {
     }
   }
 
-  const playingIndex = playingFrom === null ? -1 : entries.findLastIndex((entry) => entry.time <= now)
+  const playing = playingFrom !== null
+  const playingIndex = playing ? entries.findLastIndex((entry) => entry.time <= now) : -1
+  // Where the click is: the section, the bar within it, and the beat within the bar.
+  const current = entries[playingIndex]
+  const beats = structure.timeSignature[0]
+  const beatLength = barSeconds(structure) / beats
+  const sinceStart = now - structure.startOffset
+  const barInPart = current ? Math.floor((now - current.time) / barSeconds(structure)) : -1
+  const beatInBar = playing && sinceStart >= 0 ? Math.floor(sinceStart / beatLength + 1e-6) % beats : -1
+  const beatFade = playing && sinceStart >= 0 ? (sinceStart / beatLength) % 1 : 0
   const usage = (key: string) => structure.form.filter((entry) => entry.part === key).length
 
   const setPart = (key: string, change: Partial<Structure['parts'][string]>) =>
@@ -88,6 +99,17 @@ export default function StructureEditor({ structure, onChange }: Props) {
     delete parts[key]
     update({ ...structure, parts, form: structure.form.filter((entry) => entry.part !== key) })
   }
+  /** A chord played on a MIDI keyboard goes into the bar being edited, and the next bar takes over. */
+  const playChord = (chord: string) => {
+    const input = document.activeElement
+    if (!(input instanceof HTMLInputElement) || !input.dataset.part || !structure.parts[input.dataset.part]) return false
+    const key = input.dataset.part
+    const index = Number(input.dataset.bar)
+    setPart(key, { bars: structure.parts[key].bars.map((bar, at) => at === index ? { ...bar, chords: [chord] } : bar) })
+    const cells = [...document.querySelectorAll<HTMLInputElement>('.chord-cell input')]
+    cells[cells.indexOf(input) + 1]?.focus()
+    return true
+  }
   const setForm = (form: Structure['form']) => update({ ...structure, form })
   const moveEntry = (index: number, by: number) => {
     const form = [...structure.form]
@@ -98,6 +120,23 @@ export default function StructureEditor({ structure, onChange }: Props) {
 
   return (
     <div className="structure">
+      <div className={`transport${playing ? ' is-playing' : ''}`}>
+        <button type="button" className="play-button" onClick={() => playing ? stop() : play(structure.startOffset)}>
+          {playing ? <><Square aria-hidden="true" />Stop</> : <><Play aria-hidden="true" />Click track</>}
+        </button>
+        <div className="beats" aria-hidden="true">
+          {Array.from({ length: beats }, (_, beat) => (
+            <span key={beat} className={`beat${beat === 0 ? ' is-one' : ''}${beat === beatInBar ? ' is-on' : ''}`}
+              style={beat === beatInBar ? { opacity: 1 - beatFade * 0.65 } : undefined} />
+          ))}
+        </div>
+        <span className="transport-text">
+          {!playing ? `${structure.bpm} bpm · ${structure.timeSignature.join('/')}`
+            : current ? <><b>{entryLabel(structure, current.entry)}</b> · bar {barInPart + 1} of {current.bars}</>
+              : 'Counting in…'}
+        </span>
+        <span className="muted transport-time">{formatTime(playing ? Math.max(0, now) : length).replace(/\.\d$/, '')}</span>
+      </div>
       <section className="card settings">
         <label><span>Tempo (bpm)</span>
           <NumberField value={structure.bpm} min={30} max={260} onCommit={(bpm) => update({ ...structure, bpm })} />
@@ -122,6 +161,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
       <section>
         <h2>Parts</h2>
         <p className="hint">Each part is written once. Its bars, chords and drums are shared by every time it comes round.</p>
+        <MidiChords musicKey={structure.key} onChord={playChord} />
         <ul className="parts">
           {Object.entries(structure.parts).map(([key, part]) => (
             <li key={key} className="card">
@@ -134,7 +174,7 @@ export default function StructureEditor({ structure, onChange }: Props) {
               </div>
               <span className="muted used">{usage(key)}×{part.verses?.length ? ` · ${part.verses.length} ${part.verses.length === 1 ? 'verse' : 'verses'} of words` : ''}</span>
               <button type="button" className="icon-button" onClick={() => removePart(key)} aria-label={`Remove ${part.label}`} title="Remove part"><Trash2 aria-hidden="true" /></button>
-              <ChordGrid label={part.label} bars={part.bars} onChange={(bars) => setPart(key, { bars })} />
+              <ChordGrid id={key} label={part.label} playingBar={current?.entry.part === key ? barInPart : -1} bars={part.bars} onChange={(bars) => setPart(key, { bars })} />
             </li>
           ))}
         </ul>
@@ -146,9 +186,6 @@ export default function StructureEditor({ structure, onChange }: Props) {
       <section>
         <div className="section-title">
           <h2>Running order</h2>
-          <button type="button" className="play-button" onClick={() => playingFrom === null ? play(structure.startOffset) : stop()}>
-            {playingFrom === null ? <><Play aria-hidden="true" />Click track</> : <><Square aria-hidden="true" />Stop</>}
-          </button>
         </div>
         <ol className="form">
           {entries.map(({ entry, bars: count, time }, index) => {

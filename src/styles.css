@@ -364,3 +364,60 @@ select {
   .row-actions { grid-column: 2; }
   .chord-cell input { padding-inline: 6px; font-size: 0.9rem; }
 }
+
+/* ---------- Playing chords in from a MIDI keyboard ---------- */
+
+.midi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 0.88rem; }
+.midi .chip:disabled { opacity: 0.6; cursor: default; }
+
+.midi.is-on {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 10px 12px;
+  border: 1px solid var(--teal);
+  border-radius: 12px;
+  background: var(--teal-dim);
+}
+
+.midi-text { color: var(--muted); }
+.warn-text { color: var(--warn); }
+.midi-hearing { min-width: 4ch; color: var(--teal); font-size: 1.2rem; text-align: right; }
+
+/* ---------- Click track, pinned to the top while you scroll ---------- */
+
+.transport {
+  position: sticky;
+  top: max(8px, env(safe-area-inset-top));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(22, 27, 34, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.transport.is-playing { border-color: var(--teal); }
+.transport .play-button { flex: none; }
+
+.beats { display: flex; align-items: center; gap: 7px; }
+.beat { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+.beat.is-one { width: 15px; height: 15px; }
+.beat.is-on { background: var(--text); box-shadow: 0 0 10px rgba(230, 237, 243, 0.55); }
+.beat.is-one.is-on { background: var(--teal); box-shadow: 0 0 14px var(--teal); }
+
+.transport-text { flex: 1; min-width: 0; overflow: hidden; font-size: 0.92rem; text-overflow: ellipsis; white-space: nowrap; }
+.transport-time { font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+
+/* The bar the click track is on. */
+.chord-cell.is-now input { border-color: var(--teal); background: var(--teal-dim); }
+.chord-cell.is-now span { color: var(--teal); }
+
+@media (max-width: 560px) {
+  .transport { gap: 10px; }
+  .transport-time { display: none; }
+}
