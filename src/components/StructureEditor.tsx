@@ -3,8 +3,8 @@ import { ArrowDown, ArrowUp, FastForward, GripVertical, ListRestart, Minus, Paus
 import { audioContext, songLength, startPlayback, type Playback } from '../lib/click'
 import { clockTime, formatTime } from '../lib/lrc'
 import { startDrag } from '../lib/drag'
-import { deleteRecording, loadRecording, saveRecording } from '../lib/recording'
-import RecordingCard, { type RecordingStatus } from './RecordingCard'
+import { deleteSongFile, loadSongFile, saveSongFile } from '../lib/recording'
+import FilesCard, { type LoadedFile } from './FilesCard'
 import ChordGrid from './ChordGrid'
 import MidiChords from './MidiChords'
 import LyricsPanel from './LyricsPanel'
@@ -12,7 +12,7 @@ import TimingPanel from './TimingPanel'
 import PreviewPanel from './PreviewPanel'
 import PublishPanel from './PublishPanel'
 import { orderFromLyrics, parseLyrics } from '../lib/lyrics'
-import { barSeconds, emptyBars, entryLabel, keys, moveBar, partKey, partNames, timeline, type Structure } from '../lib/song'
+import { barSeconds, emptyBars, entryLabel, keys, moveBar, partKey, partNames, playedFile, songFiles, timeline, type FileKind, type SongFile, type Structure } from '../lib/song'
 
 const signatures: Array<[number, number]> = [[4, 4], [3, 4], [6, 8], [2, 4]]
 
@@ -32,6 +32,24 @@ type Props = {
   lrc: string
   hasDraft: boolean
   onDiscard: () => void
+  /** What meta.json on the songs site says now, for Publish to start from. */
+  published: { group: 'original' | 'cover'; artist?: string }
+}
+
+/**
+ * The stem a file name suggests: "drums.mp3" → drums. jw.org's music-only downloads (sjjm_…) are the song
+ * without its vocals, so they are the "other" stem.
+ */
+function guessStem(name: string) {
+  const base = name.toLowerCase()
+  if (/backing.?vocal|bgv|harmon/.test(base)) return 'backing-vocals'
+  if (/vocal|vox|voice|acapella/.test(base)) return 'vocals'
+  if (/drum|perc/.test(base)) return 'drums'
+  if (/bass/.test(base)) return 'bass'
+  if (/guitar|gtr/.test(base)) return 'guitar'
+  if (/key|piano|synth/.test(base)) return 'keyboard'
+  if (/^sjjm_|instrumental|karaoke|music.?only|backing.?track|\bother\b|accomp/.test(base)) return 'other'
+  return undefined
 }
 
 type NumberFieldProps = { value: number; min: number; max?: number; step?: number; onCommit: (value: number) => void }
@@ -85,30 +103,42 @@ function TapTempo({ onTempo }: { onTempo: (bpm: number) => void }) {
 
 const clickSetting = 'compose-click'
 
-export default function StructureEditor({ songId, structure, onChange, tab, title, lrc, hasDraft, onDiscard }: Props) {
+export default function StructureEditor({ songId, structure, onChange, tab, title, lrc, hasDraft, onDiscard, published }: Props) {
   const [playingFrom, setPlayingFrom] = useState<number | null>(null)
   // Where the transport is: the playing position, or where it was paused.
   const [now, setNow] = useState(0)
   const [clickOn, setClickOn] = useState(() => localStorage.getItem(clickSetting) !== 'off')
-  const [audio, setAudio] = useState<AudioBuffer | null>(null)
-  const [audioStatus, setAudioStatus] = useState<RecordingStatus>('loading')
+  const [loaded, setLoaded] = useState<Record<string, LoadedFile>>({})
+  const [busy, setBusy] = useState(false)
+  const requested = useRef(new Set<string>())
   const playbackRef = useRef<Playback | null>(null)
   const { entries, bars } = timeline(structure)
-  const recording = structure.recording ? audio : null
+  const files = songFiles(structure)
+  const bufferOf = (song: Structure) => { const file = playedFile(song); return (file && loaded[file.id]?.buffer) ?? null }
+  const recording = bufferOf(structure)
   const total = songLength(structure, recording)
+  const setFile = (id: string, file: LoadedFile) => setLoaded((current) => ({ ...current, [id]: file }))
 
-  // The recording is kept in this browser; decode it once, onto the clock the click plays on.
+  // The files are kept in this browser: decode each audio file once, onto the clock the click plays on.
+  const fileIds = files.map((file) => `${file.id}:${file.kind}`).join(' ')
   useEffect(() => {
-    let live = true
-    loadRecording(songId)
-      .then(async (saved) => {
-        if (!saved) { if (live) setAudioStatus('none'); return }
-        const buffer = await audioContext().decodeAudioData(await saved.blob.arrayBuffer())
-        if (live) { setAudio(buffer); setAudioStatus('ready') }
-      })
-      .catch(() => { if (live) setAudioStatus('failed') })
-    return () => { live = false }
-  }, [songId])
+    for (const file of songFiles(structure)) {
+      if (requested.current.has(file.id)) continue
+      requested.current.add(file.id)
+      loadSongFile(songId, file.id)
+        .then(async (saved) => {
+          if (!saved) return setFile(file.id, { status: 'missing' })
+          if (file.kind === 'cover') return setFile(file.id, { status: 'ready', url: URL.createObjectURL(saved.blob) })
+          setFile(file.id, { status: 'ready', buffer: await audioContext().decodeAudioData(await saved.blob.arrayBuffer()) })
+        })
+        .catch(() => setFile(file.id, { status: 'failed' }))
+    }
+    // Only a new file needs loading; the rest of the structure changing doesn't.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [songId, fileIds])
+  const loadedRef = useRef(loaded)
+  useEffect(() => { loadedRef.current = loaded }, [loaded])
+  useEffect(() => () => { for (const file of Object.values(loadedRef.current)) if (file.url) URL.revokeObjectURL(file.url) }, [])
 
   const halt = () => { playbackRef.current?.stop(); playbackRef.current = null; setPlayingFrom(null) }
   const start = (song: Structure, from: number, sound: AudioBuffer | null) => {
@@ -146,30 +176,71 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
   // Chords, names and keys don't touch the timing, so typing them leaves the playback alone.
   const update = (next: Structure) => {
     onChange(next)
-    if (playbackRef.current && timing(next) !== timing(structure)) start(next, playbackRef.current.position(), next.recording ? audio : null)
+    if (playbackRef.current && timing(next) !== timing(structure)) start(next, playbackRef.current.position(), bufferOf(next))
   }
 
-  const uploadRecording = async (file: File) => {
-    halt()
-    setAudioStatus('loading')
-    try {
-      const buffer = await audioContext().decodeAudioData(await file.arrayBuffer())
-      await saveRecording(songId, file)
-      setAudio(buffer)
-      setAudioStatus('ready')
-      update({ ...structure, recording: { file: file.name, length: Math.round(buffer.duration * 100) / 100 } })
-    } catch {
-      setAudioStatus(structure.recording && audio ? 'ready' : 'failed')
-    }
+  /** Changes the files, leaving the recording from before files behind. */
+  const setFiles = (next: SongFile[], change: Partial<Structure> = {}) => {
+    const song: Structure = { ...structure, ...change, files: next }
+    delete song.recording
+    if (song.playWith && !next.some((file) => file.id === song.playWith && file.kind !== 'cover')) delete song.playWith
+    update(song)
   }
-  const removeRecording = () => {
+  const uploadFiles = async (added: File[]) => {
     halt()
-    void deleteRecording(songId)
-    setAudio(null)
-    setAudioStatus('none')
-    const next = { ...structure }
+    setBusy(true)
+    let next = [...files]
+    for (const file of added) {
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+      const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(file.name)
+      try {
+        let entry: SongFile
+        if (isImage) {
+          await saveSongFile(songId, id, file)
+          setFile(id, { status: 'ready', url: URL.createObjectURL(file) })
+          // One cover: a new one takes the old one's place.
+          for (const old of next.filter((item) => item.kind === 'cover')) void deleteSongFile(songId, old.id)
+          next = next.filter((item) => item.kind !== 'cover')
+          entry = { id, name: file.name, kind: 'cover' }
+        } else {
+          const buffer = await audioContext().decodeAudioData(await file.arrayBuffer())
+          await saveSongFile(songId, id, file)
+          setFile(id, { status: 'ready', buffer })
+          const stem = guessStem(file.name)
+          const kind = next.some((item) => item.kind === 'mix') || stem ? 'stem' : 'mix'
+          entry = { id, name: file.name, kind, length: Math.round(buffer.duration * 100) / 100, ...(kind === 'stem' ? { stem: stem ?? 'other' } : {}) }
+        }
+        requested.current.add(id)
+        next.push(entry)
+      } catch {
+        setFile(id, { status: 'failed' })
+      }
+    }
+    setBusy(false)
+    setFiles(next)
+  }
+  const removeFile = (file: SongFile) => {
+    halt()
+    void deleteSongFile(songId, file.id)
+    if (loaded[file.id]?.url) URL.revokeObjectURL(loaded[file.id].url!)
+    requested.current.delete(file.id)
+    setFiles(files.filter((item) => item.id !== file.id))
+  }
+  /** One mix: marking a file as the mix makes the old mix a stem. */
+  const setKind = (file: SongFile, kind: FileKind) => {
+    if (file.kind === kind) return
+    setFiles(files.map((item) => {
+      if (item.id === file.id) return kind === 'stem' ? { ...item, kind, stem: item.stem ?? guessStem(item.name) ?? 'other' } : { id: item.id, name: item.name, kind, length: item.length }
+      if (kind === 'mix' && item.kind === 'mix') return { ...item, kind: 'stem', stem: item.stem ?? guessStem(item.name) ?? 'other' }
+      return item
+    }))
+  }
+  const setStem = (file: SongFile, stem: string) => setFiles(files.map((item) => item.id === file.id ? { ...item, stem } : item))
+  const playWith = (file: SongFile) => {
+    const next = { ...structure, files, playWith: file.id }
     delete next.recording
-    update(next)
+    onChange(next)
+    if (playbackRef.current) start(next, playbackRef.current.position(), loaded[file.id]?.buffer ?? null)
   }
 
   const playing = playingFrom !== null
@@ -282,7 +353,8 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
         </label>
         <p className="muted summary">{bars} bars · {clockTime(timeline(structure).length)}</p>
       </section>
-      <RecordingCard structure={structure} update={update} status={audioStatus} onUpload={uploadRecording} onRemove={removeRecording} />
+      <FilesCard structure={structure} update={update} loaded={loaded} busy={busy} onUpload={(added) => void uploadFiles(added)}
+        onRemove={removeFile} onKind={setKind} onStem={setStem} onPlayWith={playWith} />
       {hasDraft && (
         <p className="draft-bar">
           <span>Draft saved on this device. Publishing to the songs site comes in a later step.</span>
@@ -391,7 +463,7 @@ export default function StructureEditor({ songId, structure, onChange, tab, titl
 
       {tab === 'preview' && <PreviewPanel structure={structure} now={now} playing={playing} play={play} />}
 
-      {tab === 'publish' && <PublishPanel structure={structure} title={title} />}
+      {tab === 'publish' && <PublishPanel structure={structure} title={title} update={update} published={published} />}
     </div>
   )
 }

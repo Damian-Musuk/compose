@@ -22,11 +22,43 @@ export type Structure = {
   form: FormEntry[]
   /** The whole lyric as pasted: [Headings], and a line break for each screen. */
   lyrics?: string
-  /** The official recording: its file name and length in seconds. The audio itself is kept in this browser. */
+  /** Before files: the one official recording. Read as a mix by songFiles(); a change to the files drops it. */
   recording?: { file: string; length: number }
+  /** The song's files: its mix, stems and cover art. The files themselves are kept in this browser until Publish. */
+  files?: SongFile[]
+  /** The id of the audio file the transport plays; the mix when unset. */
+  playWith?: string
+  /** On the songs site: one of the songs written here, or a cover of someone else's. */
+  group?: 'original' | 'cover'
+  /** Who first recorded a cover. */
+  artist?: string
   /** Where the song is published: its page, and its video. */
   links?: { page?: string; video?: string }
 }
+
+/** A mix is the whole song (mix.mp3), a stem one instrument of it (stems/<stem>.mp3), the cover its artwork. */
+export type FileKind = 'mix' | 'stem' | 'cover'
+export type SongFile = { id: string; name: string; kind: FileKind; stem?: string; length?: number }
+/** The stems the songs player knows, in its order. */
+export const stemNames = ['vocals', 'backing-vocals', 'drums', 'bass', 'guitar', 'keyboard', 'other']
+export const stemLabel = (stem: string) => stem.charAt(0).toUpperCase() + stem.slice(1).replace(/-/g, ' ')
+
+/** The song's files, with a recording from before files counted as its mix. */
+export function songFiles(structure: Structure): SongFile[] {
+  if (structure.files) return structure.files
+  const { recording } = structure
+  return recording ? [{ id: 'recording', name: recording.file, kind: 'mix', length: recording.length }] : []
+}
+
+/** The audio the transport plays: the one picked, else the mix, else the first audio file. */
+export function playedFile(structure: Structure) {
+  const audio = songFiles(structure).filter((file) => file.kind !== 'cover')
+  return audio.find((file) => file.id === structure.playWith) ?? audio.find((file) => file.kind === 'mix') ?? audio[0]
+}
+
+/** The official length: the mix's, else that of the audio the transport plays. */
+export const officialLength = (structure: Structure) =>
+  (songFiles(structure).find((file) => file.kind === 'mix') ?? playedFile(structure))?.length
 
 export const partNames = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Post-Chorus', 'Bridge', 'Interlude', 'Instrumental', 'Outro', 'End']
 export const keys = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B',
