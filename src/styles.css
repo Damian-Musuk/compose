@@ -734,3 +734,46 @@ body.is-dragging-item, body.is-dragging-item * { cursor: grabbing !important; us
 .checklist li { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .checklist li.is-done { color: var(--text); }
 .checklist li.is-done svg { color: var(--teal); }
+
+/* Info: the song's files. */
+.song-files { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.song-file {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.song-file.is-played { border-color: var(--teal); }
+.song-file-icon { width: 26px; height: 26px; justify-self: center; color: var(--teal); }
+.song-file-art { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
+.song-file-name { display: grid; min-width: 0; }
+.song-file-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-file-name .muted { font-size: 0.84rem; }
+.song-file-kind { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.song-file-kind select { min-height: 34px; }
+.song-file .icon-button.is-on { color: var(--teal); border-color: var(--teal); background: var(--teal-dim); }
+.kind-switch { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 999px; }
+.kind-switch button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.86rem;
+}
+.kind-switch button.is-on { color: var(--teal); background: var(--teal-dim); }
+.upload-drop.is-dragging { border-color: var(--teal); }
+.official-length { display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; }
+.official-length .muted { font-size: 0.82rem; }
+.official-length b { color: var(--teal); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.publish-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.publish-artist { display: grid; gap: 4px; max-width: 360px; }
+.publish-artist span { color: var(--muted); font-size: 0.88rem; }
+@media (max-width: 560px) {
+  .song-file { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .song-file-kind { grid-column: 2 / -1; justify-content: flex-start; }
+}
